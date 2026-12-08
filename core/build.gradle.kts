@@ -11,7 +11,7 @@ kotlin {
     iosSimulatorArm64()
     jvm("desktop")
     android {
-        namespace = "com.jakatech.evopos.core"
+        namespace = "com.poscmp.core"
         compileSdk {
             version = release(libs.versions.android.compileSdk.get().toInt()) {
                 minorApiLevel = libs.versions.android.compileSdkMinor.get().toInt()

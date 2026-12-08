@@ -12,7 +12,7 @@ kotlin {
     // which platforms this KMP module supports.
     // See: https://kotlinlang.org/docs/multiplatform-discover-project.html#targets
     android {
-        namespace = "com.jakatech.evopos.designsystem"
+        namespace = "com.poscmp.designsystem"
         compileSdk {
             version = release(37)
         }

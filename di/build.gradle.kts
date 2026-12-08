@@ -7,7 +7,7 @@ plugins {
 
 kotlin {
     android {
-        namespace = "com.jakatech.evopos.di"
+        namespace = "com.poscmp.di"
         compileSdk {
             version = release(libs.versions.android.compileSdk.get().toInt()) {
                 minorApiLevel = libs.versions.android.compileSdkMinor.get().toInt()
@@ -20,15 +20,24 @@ kotlin {
         withHostTest {}
     }
     jvm("desktop")
-    iosArm64()
-    iosSimulatorArm64()
+    // Framework iOS do app: :di é a raiz do grafo (domain, core, posHardware e shared),
+    // então é ele que gera o "Shared" importado pelo iosApp.
+    listOf(iosArm64(), iosSimulatorArm64()).forEach { iosTarget ->
+        iosTarget.binaries.framework {
+            baseName = "Shared"
+            isStatic = true
+            export(project(":shared"))
+        }
+    }
 
     sourceSets {
         commonMain.dependencies {
             api(project(":domain"))
             api(project(":core"))
             api(project(":posHardware"))
+            api(project(":shared"))
             api(libs.koin.core)
+            api(libs.koin.coreViewmodel)
         }
         commonTest.dependencies {
             implementation(libs.kotlin.test)

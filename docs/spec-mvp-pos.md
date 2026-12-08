@@ -1,6 +1,6 @@
 # Spec: MVP de integração com maquininhas (POS/PDV) em Compose Multiplatform
 
-> Projeto: **EvoPos** (`com.jakatech.evopos`)
+> Projeto: **EvoPos** (`com.poscmp`)
 > Objetivo pessoal: dominar na prática o fluxo de pagamento presencial com cartão e Pix, num código que sirva de portfólio para vagas de "Android/KMP + meios de pagamento".
 
 ---
@@ -39,7 +39,7 @@ A tese do MVP: **se a lógica de pagamento for 100% testável com um terminal si
 | Item | Situação | Ação |
 |---|---|---|
 | Kotlin 2.5.0, CMP 1.13.0, AGP 9.3.1, Ktor 3.6.2 | Atualizados | Manter |
-| `app/shared` (UI CMP), `app/androidApp`, `app/iosApp` | Template "Hello World" | Substituir pela UI do PDV |
+| `app/shared` (UI CMP), `app/androidApp`, `app/iosApp` | Template "Hello World" | Mover para a raiz e substituir pela UI do PDV |
 | `core` | Só `GreetingUtil` | Virar a camada de dados |
 | `domain`, `designSystem`, `posHardware` | Módulos vazios; `domain` e `designSystem` declaram `expect fun platform()` **sem `actual`** (não compilam) | Remover os placeholders e preencher |
 | Target Desktop (JVM) | Não existe nos módulos de UI | Adicionar: é o jeito mais rápido de testar fluxo de caixa |
@@ -49,36 +49,32 @@ A tese do MVP: **se a lógica de pagamento for 100% testável com um terminal si
 
 ### 1.4 Decisões de arquitetura
 
-1. **Pacote e pastas**: mantive o pacote `com.jakatech.evopos.*` e a pasta `app/` (que já tem `shared`, `androidApp` e `iosApp` com o projeto Xcode apontando para lá). A árvore proposta (`com.poscmp`, `shared/` na raiz) foi mapeada assim:
+1. **Pacote e pastas**: a estrutura segue a árvore proposta (pacote `com.poscmp.*`; `shared/`, `androidApp/`, `desktopApp/` e `iosApp/` na raiz). O que mudou em relação ao template original:
 
-   | Árvore proposta | Neste repositório |
+   | Antes | Agora |
    |---|---|
-   | `shared/` | `app/shared/` |
-   | `androidApp/` | `app/androidApp/` |
-   | `desktopApp/` | `app/desktopApp/` (novo) |
-   | `iosApp/` | `app/iosApp/` |
-   | `di/` | `di/` (novo) |
-   | `com.poscmp.domain` | `com.jakatech.evopos.domain` |
-   | `com.poscmp.hardware` | `com.jakatech.evopos.hardware` |
-   | `com.poscmp.core` | `com.jakatech.evopos.core` |
-   | `com.poscmp.designsystem` | `com.jakatech.evopos.designsystem` |
-   | `com.poscmp.di` | `com.jakatech.evopos.di` |
-   | `com.poscmp.shared` | `com.jakatech.evopos.shared` |
-   | `di/PresentationModule.kt` | `app/shared/.../shared/di/PresentationModule.kt` (ver abaixo) |
+   | `app/shared`, `app/androidApp`, `app/iosApp` | `shared/`, `androidApp/`, `iosApp/` |
+   | n/a | `desktopApp/`, `di/` |
+   | `com.jakatech.evopos.*` | `com.poscmp.*` (o módulo `server` ficou como estava) |
+   | Framework iOS gerado por `:app:shared` | Gerado por `:di` (mesmo nome, `Shared`), exportando `:shared` |
 
-   O `PresentationModule` saiu do módulo `di` porque os ViewModels vivem em `app:shared`, e `app:shared` depende de `di`: deixá-lo em `di` criaria um ciclo. `di/AppModules.kt` recebe o módulo de apresentação como parâmetro (`appModules(config, presentationModule)`).
-
+   O `PresentationModule.kt` fica em `di/`, como na árvore. Como ele registra os ViewModels de `shared`, **`di` depende de `shared`** (e não o contrário). Consequências:
+   - `shared` só fala com o Koin pela API de Compose (`koinViewModel()`, `koinInject()`); não conhece os módulos.
+   - Quem inicia o Koin são os pontos de entrada, via `startPosKoin(...)` de `di/AppModules.kt`: `MainActivity`, `desktopApp/Main.kt` e `iOSApp.swift`.
+   - O framework iOS sai de `:di`, que é a raiz do grafo; por isso o build phase do Xcode chama `:di:embedAndSignAppleFrameworkForXcode`.
 2. **Fluxo do terminal como `Flow<PaymentStep>`**: os SDKs reais são baseados em callback (mensagens "INSIRA O CARTÃO", "DIGITE A SENHA"…). Um `callbackFlow` no adapter Android transforma isso num `Flow` que a UI MVI consome direto.
 3. **Grafo de dependências** (sem ciclos):
 
    ```
-   app:androidApp / app:desktopApp
-            └── app:shared ──► di ──► core ──► domain
-                    │          └──► posHardware ──► domain
-                    └──► designSystem
+   androidApp / desktopApp / iosApp(framework)
+            └── di ──► shared ──► designSystem
+                │        ├──► core ──────► domain
+                │        └──► posHardware ► domain
+                ├──► core
+                └──► posHardware
    ```
 
-   `domain` não depende de nada (só coroutines). `posHardware` e `core` só conhecem `domain`.
+   `domain` não depende de nada (só coroutines). `posHardware` e `core` só conhecem `domain`. `designSystem` não conhece o domínio (recebe textos já formatados).
 4. **DI com Koin** (`4.2.x`): é multiplataforma, simples de explicar e permite trocar `FakePosTerminalGateway` ↔ SDK real em um só lugar (`HardwareModule`).
 5. **MVI**: `State` imutável (`StateFlow`), `Intent` (`onIntent`), `Effect` de evento único (`Channel`) para coisas como "imprimir" ou "tocar bip".
 6. **Navegação**: rota selada + estado no `App()`. Basta para 4 telas e não adiciona dependência; dá para migrar para Navigation Compose depois.
@@ -198,8 +194,8 @@ Regra: `Approved`, `Declined`, `Failed` e `Canceled` são **terminais**; o flow 
 Cada fase termina com algo rodando e testado. A marcação ✅ indica o que já está criado neste branch.
 
 ### Fase 0: Estrutura ✅
-- [x] Módulos `di` e `app:desktopApp` no `settings.gradle.kts`.
-- [x] Target Desktop (`jvm("desktop")`) em `domain`, `designSystem`, `posHardware`, `core`, `di` e `app:shared`.
+- [x] Apps na raiz (`shared`, `androidApp`, `desktopApp`, `iosApp`), pacote `com.poscmp`, módulo `di`.
+- [x] Target Desktop (`jvm("desktop")`) em `domain`, `designSystem`, `posHardware`, `core`, `di` e `shared`.
 - [x] Coroutines, Koin, Ktor Client e kotlinx-serialization no `libs.versions.toml`.
 - [x] Remoção dos placeholders `expect fun platform()` quebrados.
 
@@ -214,9 +210,10 @@ Cada fase termina com algo rodando e testado. A marcação ✅ indica o que já 
 - [x] `posHardware/mock`: `FakePosTerminalGateway`, `FakeReceiptPrinter`, `FakeScanner`.
 - [x] `posHardware/simulator`: `SimulatorController` (cenário atual, papel, atrasos).
 - [x] `designSystem`: tema de alto contraste, `NumericKeypad`, `ProductCard`, `StatusBadge`, `PaymentDialog`.
-- [x] `app/shared`: rotas, `CheckoutViewModel` (MVI), telas de Caixa, Pagamento, Histórico e Configurações, e o overlay do simulador.
-- [x] `app/desktopApp`: janela do caixa com atalhos de teclado (F2 = pagar, F12 = simulador).
-- [ ] Verificar no Android Studio: rodar `:app:desktopApp:run` e `:app:androidApp:installDebug` (a UI ainda não foi compilada; ver seção 10).
+- [x] `shared`: rotas, `CheckoutViewModel` e `HistoryViewModel` (MVI), telas de Caixa, Pagamento, Histórico e Configurações, e o overlay do simulador.
+- [x] `di`: `CoreModule`, `DomainModule`, `HardwareModule`, `PresentationModule`, `AppModules` (`startPosKoin`).
+- [x] `desktopApp`: janela do caixa com atalhos de teclado (F2 = pagar, F12 = simulador).
+- [ ] Verificar no Android Studio: rodar `:desktopApp:run` e `:androidApp:installDebug` (a UI ainda não foi compilada; ver seção 10).
 
 ### Fase 3: Dados offline-first
 - [ ] Trocar os repositórios em memória por **SQLDelight** (driver Android/Native/JDBC).
@@ -270,14 +267,14 @@ Cada fase termina com algo rodando e testado. A marcação ✅ indica o que já 
 
 | Parte | Como foi verificado | Resultado |
 |---|---|---|
-| `domain`, `posHardware`, `core`, `di` (target Desktop) | Compilação + `desktopTest` num projeto JVM espelho | 32 testes passando |
-| `designSystem`, `app/shared`, `app/desktopApp`, `app/androidApp` | Revisão manual | **Não compilado**: o ambiente onde foi escrito não alcança o Google Maven (AGP e `androidx.*`) |
+| `domain`, `posHardware`, `core` (target Desktop) | Compilação + `desktopTest` num projeto JVM espelho | 31 testes passando |
+| `designSystem`, `shared`, `di`, `desktopApp`, `androidApp` | Revisão manual | **Não compilado**: o ambiente onde foi escrito não alcança o Google Maven (AGP e `androidx.*`) |
 | iOS | n/a | Não compilado (precisa de macOS/Xcode) |
 
 Primeiros comandos a rodar na sua máquina:
 
 ```bash
 ./gradlew :domain:allTests :posHardware:allTests :core:allTests :di:allTests
-./gradlew :app:desktopApp:run
-./gradlew :app:androidApp:installDebug
+./gradlew :desktopApp:run
+./gradlew :androidApp:installDebug
 ```
