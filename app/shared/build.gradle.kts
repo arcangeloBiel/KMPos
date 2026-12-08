@@ -17,6 +17,7 @@ kotlin {
             isStatic = true
         }
     }
+    jvm("desktop")
     android {
         namespace = "com.jakatech.evopos.app.shared"
         compileSdk {
@@ -47,6 +48,11 @@ kotlin {
         }
         commonMain.dependencies {
             api(project(":core"))
+            api(project(":di"))
+            api(project(":posHardware"))
+            implementation(project(":designSystem"))
+            implementation(libs.koin.compose)
+            implementation(libs.koin.composeViewmodel)
             implementation(libs.compose.runtime)
             implementation(libs.compose.foundation)
             implementation(libs.compose.material3)
@@ -58,6 +64,7 @@ kotlin {
         }
         commonTest.dependencies {
             implementation(libs.kotlin.test)
+            implementation(libs.kotlinx.coroutines.test)
         }
         getByName("androidDeviceTest").dependencies {
             implementation(libs.androidx.testRunner)

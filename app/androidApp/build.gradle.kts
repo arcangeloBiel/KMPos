@@ -14,6 +14,7 @@ dependencies {
     implementation(project(":app:shared"))
 
     implementation(libs.androidx.activity.compose)
+    implementation(libs.koin.android)
 
     implementation(libs.compose.uiToolingPreview)
     debugImplementation(libs.compose.uiTooling)
@@ -33,6 +34,8 @@ android {
         targetSdk = libs.versions.android.targetSdk.get().toInt()
         versionCode = 1
         versionName = "1.0"
+        // Fase 5: true quando o SDK da adquirente estiver integrado (ver docs/spec-mvp-pos.md).
+        buildConfigField("boolean", "USE_REAL_TERMINAL", "false")
     }
     packaging {
         resources {
@@ -54,5 +57,6 @@ android {
     }
     buildFeatures {
         compose = true
+        buildConfig = true
     }
 }
