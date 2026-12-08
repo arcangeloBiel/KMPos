@@ -27,10 +27,12 @@ dependencyResolutionManagement {
     }
 }
 
-include(":app:androidApp")
-include(":app:shared")
+include(":androidApp")
+include(":shared")
+include(":desktopApp")
 include(":core")
 include(":server")
 include(":domain")
 include(":designSystem")
 include(":posHardware")
+include(":di")
