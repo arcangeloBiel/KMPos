@@ -13,12 +13,13 @@ Spec completa, máquina de estados e plano por fases: [docs/spec-mvp-pos.md](doc
 | `designSystem` | Tema de alto contraste e componentes do caixa. |
 | `di` | Módulos Koin (`Core`, `Domain`, `Hardware`, `Presentation`) e `startPosKoin`; `HardwareModule` escolhe simulador × SDK real. Gera o framework iOS. |
 | `shared` | MVI (`CheckoutViewModel`, `HistoryViewModel`), telas CMP, overlay do simulador. |
-| `androidApp`, `desktopApp`, `iosApp` | Pontos de entrada (iniciam o Koin e chamam `App()`). |
+| `androidApp`, `iosApp` | Pontos de entrada (iniciam o Koin e chamam `App()`). |
 | `server` | Ktor: futura retaguarda fake (Fase 4). |
 
 ## Rodando
 
-- Desktop (simulador, mais rápido): `./gradlew :desktopApp:run` (F1 caixa, F2 pagar, F3 histórico, F12 simulador)
-- Android: `./gradlew :androidApp:assembleDebug`
-- Testes de domínio/hardware/dados: `./gradlew :domain:allTests :posHardware:allTests :core:allTests :di:allTests`
+Plataformas-alvo: **Android** (emulador, celular ou SmartPOS) e **iOS**. O simulador da maquininha roda dentro do app Android.
+
+- Android: `./gradlew :androidApp:installDebug` (com emulador ou aparelho conectado)
+- Testes de domínio/hardware/dados (rodam na JVM, sem emulador): `./gradlew :domain:testAndroidHostTest :posHardware:testAndroidHostTest :core:testAndroidHostTest :di:testAndroidHostTest`
 - iOS: abra `iosApp/` no Xcode e rode (o build phase chama `./gradlew :di:embedAndSignAppleFrameworkForXcode`).

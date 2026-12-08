@@ -19,7 +19,6 @@ kotlin {
         }
         withHostTest {}
     }
-    jvm("desktop")
     // Framework iOS do app: :di é a raiz do grafo (domain, core, posHardware e shared),
     // então é ele que gera o "Shared" importado pelo iosApp.
     listOf(iosArm64(), iosSimulatorArm64()).forEach { iosTarget ->

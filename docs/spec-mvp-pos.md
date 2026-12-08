@@ -43,31 +43,32 @@ A tese do MVP: **se a lógica de pagamento for 100% testável com um terminal si
 | `app/shared` (UI CMP), `app/androidApp`, `app/iosApp` | Template "Hello World" | Mover para a raiz e substituir pela UI do PDV |
 | `core` | Só `GreetingUtil` | Virar a camada de dados |
 | `domain`, `designSystem`, `posHardware` | Módulos vazios; `domain` e `designSystem` declaram `expect fun platform()` **sem `actual`** (não compilam) | Remover os placeholders e preencher |
-| Target Desktop (JVM) | Não existe nos módulos de UI | Adicionar: é o jeito mais rápido de testar fluxo de caixa |
+| Target Desktop (JVM) | Foi adicionado e depois **removido** (dez/2026) | Fora do escopo: o produto é só Android + iOS |
 | DI | Não existe | Novo módulo `di` com Koin |
 | `server` (Ktor) | Template | Mais tarde: retaguarda fake (sincronização de vendas, Pix) |
 | Testes | Só exemplos | Testes de use case com terminal fake |
 
 ### 1.4 Decisões de arquitetura
 
-1. **Pacote e pastas**: a estrutura segue a árvore proposta (pacote `com.poscmp.*`; `shared/`, `androidApp/`, `desktopApp/` e `iosApp/` na raiz). O que mudou em relação ao template original:
+0. **Plataformas: só Android e iOS.** Não há app Desktop. O Android é a plataforma principal (as SmartPOS rodam Android e é onde entra o SDK da adquirente); o iOS serve para gestão/consulta e mostra o reaproveitamento do CMP. O simulador da maquininha roda no próprio app Android (emulador ou celular), e a lógica é testada na JVM pelos testes `androidHostTest`, sem emulador.
+1. **Pacote e pastas**: a estrutura segue a árvore proposta (pacote `com.poscmp.*`; `shared/`, `androidApp/` e `iosApp/` na raiz). O que mudou em relação ao template original:
 
    | Antes | Agora |
    |---|---|
    | `app/shared`, `app/androidApp`, `app/iosApp` | `shared/`, `androidApp/`, `iosApp/` |
-   | n/a | `desktopApp/`, `di/` |
+   | n/a | `di/` |
    | `com.jakatech.evopos.*` | `com.poscmp.*` (o módulo `server` ficou como estava) |
    | Framework iOS gerado por `:app:shared` | Gerado por `:di` (mesmo nome, `Shared`), exportando `:shared` |
 
    O `PresentationModule.kt` fica em `di/`, como na árvore. Como ele registra os ViewModels de `shared`, **`di` depende de `shared`** (e não o contrário). Consequências:
    - `shared` só fala com o Koin pela API de Compose (`koinViewModel()`, `koinInject()`); não conhece os módulos.
-   - Quem inicia o Koin são os pontos de entrada, via `startPosKoin(...)` de `di/AppModules.kt`: `MainActivity`, `desktopApp/Main.kt` e `iOSApp.swift`.
+   - Quem inicia o Koin são os pontos de entrada, via `startPosKoin(...)` de `di/AppModules.kt`: `MainActivity` e `iOSApp.swift`.
    - O framework iOS sai de `:di`, que é a raiz do grafo; por isso o build phase do Xcode chama `:di:embedAndSignAppleFrameworkForXcode`.
 2. **Fluxo do terminal como `Flow<PaymentStep>`**: os SDKs reais são baseados em callback (mensagens "INSIRA O CARTÃO", "DIGITE A SENHA"…). Um `callbackFlow` no adapter Android transforma isso num `Flow` que a UI MVI consome direto.
 3. **Grafo de dependências** (sem ciclos):
 
    ```
-   androidApp / desktopApp / iosApp(framework)
+   androidApp / iosApp(framework)
             └── di ──► shared ──► designSystem
                 │        ├──► core ──────► domain
                 │        └──► posHardware ► domain
@@ -92,10 +93,11 @@ A tese do MVP: **se a lógica de pagamento for 100% testável com um terminal si
 - Terminal **simulado** com cenários controláveis por um painel de debug.
 - Comprovante (via cliente/estabelecimento) com impressora simulada (inclusive "sem papel").
 - Histórico de vendas e cancelamento/estorno.
-- Rodar em **Desktop** (rápido) e **Android** (emulador/celular, e depois uma SmartPOS real).
+- Rodar em **Android** (emulador/celular, e depois uma SmartPOS real) e em **iOS** (simulador, para gestão/consulta).
 
 ### Fora (por enquanto)
 - Emissão fiscal (NFC-e/SAT): mencionar em entrevista, não implementar.
+- App Desktop.
 - Multi-loja, login de operador, gestão de estoque.
 - Integração com TEF de PC (SiTef/PayGo): citar como alternativa à SmartPOS.
 
@@ -136,7 +138,7 @@ Como operador, quero adicionar produtos ao carrinho para cobrar o cliente.
 - Lista as vendas mais recentes primeiro, com status, meio e valor; tocar abre o detalhe e permite reimprimir/estornar.
 
 **RF08: Simulador**
-- Painel de debug (só em builds de debug/desktop) para escolher o próximo resultado: aprovar, recusar, timeout, erro de rede, cartão removido, sem papel, Pix pago/expirado.
+- Painel de debug (só em builds de debug) para escolher o próximo resultado: aprovar, recusar, timeout, erro de rede, cartão removido, sem papel, Pix pago/expirado.
 
 ---
 
@@ -182,9 +184,9 @@ Regra: `Approved`, `Declined`, `Failed` e `Canceled` são **terminais**; o flow 
 
 ## 6. Requisitos não funcionais
 
-- **Testabilidade**: todo use case testado em `commonTest` com o terminal fake, sem emulador.
+- **Testabilidade**: todo use case testado em `commonTest` com o terminal fake, rodando na JVM via `testAndroidHostTest` (sem emulador) e no simulador iOS.
 - **Segurança**: nada de PAN/PIN no app; não logar payloads do SDK; o `idempotencyKey` é UUID.
-- **Desempenho**: cada clique do caixa responde em < 100 ms; o simulador do Desktop usa atrasos curtos.
+- **Desempenho**: cada clique do caixa responde em < 100 ms; o simulador usa atrasos curtos em debug.
 - **UX de PDV**: alto contraste, alvos de toque ≥ 56 dp, teclado numérico grande, feedback sonoro (bip).
 - **Resiliência**: a venda é persistida **antes** de chamar o terminal; ao reabrir o app com venda em `PAYMENT_PENDING`, ela vira `PAYMENT_UNKNOWN`.
 
@@ -195,8 +197,8 @@ Regra: `Approved`, `Declined`, `Failed` e `Canceled` são **terminais**; o flow 
 Cada fase termina com algo rodando e testado. A marcação ✅ indica o que já está criado neste branch.
 
 ### Fase 0: Estrutura ✅
-- [x] Apps na raiz (`shared`, `androidApp`, `desktopApp`, `iosApp`), pacote `com.poscmp`, módulo `di`.
-- [x] Target Desktop (`jvm("desktop")`) em `domain`, `designSystem`, `posHardware`, `core`, `di` e `shared`.
+- [x] Apps na raiz (`shared`, `androidApp`, `iosApp`), pacote `com.poscmp`, módulo `di`.
+- [x] Targets só Android + iOS (o target Desktop e o `desktopApp` foram removidos).
 - [x] Coroutines, Koin, Ktor Client e kotlinx-serialization no `libs.versions.toml`.
 - [x] Remoção dos placeholders `expect fun platform()` quebrados.
 
@@ -213,14 +215,14 @@ Cada fase termina com algo rodando e testado. A marcação ✅ indica o que já 
 - [x] `designSystem`: tema de alto contraste, `NumericKeypad`, `ProductCard`, `StatusBadge`, `PaymentDialog`.
 - [x] `shared`: rotas, `CheckoutViewModel` e `HistoryViewModel` (MVI), telas de Caixa, Pagamento, Histórico e Configurações, e o overlay do simulador.
 - [x] `di`: `CoreModule`, `DomainModule`, `HardwareModule`, `PresentationModule`, `AppModules` (`startPosKoin`).
-- [x] `desktopApp`: janela do caixa com atalhos de teclado (F2 = pagar, F12 = simulador).
-- [x] `shared`, `desktopApp` e `androidApp` compilam (ver seção 10).
+- [x] `shared` e `androidApp` compilam (ver seção 10).
 - [x] Troca `OPEN → PAYMENT_PENDING` atômica (`SalesRepository.transition`), com teste de corrida.
 - [x] `CheckoutViewModel` trata exceções do gateway/banco sem derrubar o app.
-- [ ] Rodar de verdade: `:desktopApp:run` e `:androidApp:installDebug` (emulador), passando pelos cenários da seção 5.
+- [ ] Rodar de verdade: `:androidApp:installDebug` (emulador) e o `iosApp` no Xcode, passando pelos cenários da seção 5.
+- [ ] Revalidar o build e os testes depois da remoção do Desktop (seção 10).
 
 ### Fase 3: Dados offline-first
-- [ ] Trocar os repositórios em memória por **SQLDelight** (driver Android/Native/JDBC).
+- [ ] Trocar os repositórios em memória por **SQLDelight** (drivers Android e Native).
 - [ ] Índice único em `payments.idempotency_key`.
 - [ ] `updateIfStatus` como `UPDATE … WHERE id = ? AND status = ?` (rowsAffected == 1).
 - [ ] Na inicialização, transformar `PAYMENT_PENDING` órfão em `PAYMENT_UNKNOWN`.
@@ -240,7 +242,7 @@ Cada fase termina com algo rodando e testado. A marcação ✅ indica o que já 
 
 ### Fase 6: Polimento para portfólio
 - [ ] Conciliação: relatório do dia por meio de pagamento e NSU.
-- [ ] CI (GitHub Actions) com `allTests` e `desktopTest`.
+- [ ] CI (GitHub Actions): `testAndroidHostTest` em Linux e `iosSimulatorArm64Test` em macOS.
 - [ ] README com GIF do fluxo e diagrama de estados.
 - [ ] ADRs curtos: por que `Flow`, por que centavos, por que idempotência no cliente e no servidor.
 
@@ -272,16 +274,17 @@ Cada fase termina com algo rodando e testado. A marcação ✅ indica o que já 
 
 | Parte | Como foi verificado | Resultado |
 |---|---|---|
-| `domain`, `posHardware`, `core`, `di` (target Desktop) | `desktopTest` no Windows (dezembro de 2026) | 34 testes passando |
-| `designSystem`, `shared`, `desktopApp` | `:shared:compileKotlinDesktop`, `:desktopApp:compileKotlinJvm` | Compila |
-| `androidApp` | `:androidApp:compileDebugKotlin` | Compila |
-| Execução da UI (Desktop/Android) | n/a | Ainda não rodada |
+| `domain`, `posHardware`, `core`, `di` | `testAndroidHostTest` no Windows (antes da remoção do Desktop) | Passando |
+| `designSystem`, `shared` | `:shared:compileAndroidMain` | Compilava antes da remoção do Desktop |
+| `androidApp` | `:androidApp:compileDebugKotlin` | Compilava antes da remoção do Desktop |
+| Remoção do Desktop (dez/2026) | Só edição dos `build.gradle.kts` | **Revalidar** com os comandos abaixo |
+| Execução da UI (Android/iOS) | n/a | Ainda não rodada |
 | iOS | n/a | Não compilado (precisa de macOS/Xcode) |
 
 Primeiros comandos a rodar na sua máquina:
 
 ```bash
-./gradlew :domain:allTests :posHardware:allTests :core:allTests :di:allTests
-./gradlew :desktopApp:run
-./gradlew :androidApp:installDebug
+./gradlew :domain:testAndroidHostTest :posHardware:testAndroidHostTest :core:testAndroidHostTest :di:testAndroidHostTest
+./gradlew :androidApp:assembleDebug
+./gradlew :androidApp:installDebug   # com emulador ou aparelho conectado
 ```

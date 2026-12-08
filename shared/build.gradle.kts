@@ -11,7 +11,6 @@ kotlin {
     // O framework iOS ("Shared") é gerado pelo módulo :di, que exporta este módulo.
     iosArm64()
     iosSimulatorArm64()
-    jvm("desktop")
     android {
         namespace = "com.poscmp.shared"
         compileSdk {

@@ -9,7 +9,6 @@ plugins {
 kotlin {
     iosArm64()
     iosSimulatorArm64()
-    jvm("desktop")
     android {
         namespace = "com.poscmp.core"
         compileSdk {
@@ -37,9 +36,6 @@ kotlin {
             implementation(libs.ktor.serializationKotlinxJson)
         }
         androidMain.dependencies {
-            implementation(libs.ktor.clientOkhttp)
-        }
-        getByName("desktopMain").dependencies {
             implementation(libs.ktor.clientOkhttp)
         }
         iosMain.dependencies {
