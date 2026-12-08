@@ -21,9 +21,11 @@ import com.poscmp.domain.usecase.CreateSaleUseCase
 import com.poscmp.domain.usecase.IdGenerator
 import com.poscmp.domain.usecase.ProcessPaymentUseCase
 import com.poscmp.domain.usecase.ResolveUnknownPaymentUseCase
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -120,7 +122,16 @@ class CheckoutViewModel(
                     payment = PaymentUiState(saleId, intent.method, intent.installments, current.total),
                 )
             }
-            processPayment(request).collect { event ->
+            processPayment(request).catch { error ->
+                // Erro do SDK/banco não pode derrubar o app. O use case já gravou o status certo
+                // (PAYMENT_UNKNOWN se o terminal pode ter cobrado); a UI só reflete o que ficou salvo.
+                if (error is CancellationException) throw error
+                val unknown = salesRepository.get(saleId)?.status == SaleStatus.PAYMENT_UNKNOWN
+                updatePayment {
+                    if (unknown) it.copy(step = PaymentStep.Failed(PaymentError.UNKNOWN), unknownResult = true)
+                    else it.copy(rejection = "Falha ao cobrar: ${error.message ?: "erro desconhecido"}")
+                }
+            }.collect { event ->
                 when (event) {
                     is ProcessPaymentUseCase.Event.Step -> {
                         updatePayment {

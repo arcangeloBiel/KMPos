@@ -109,6 +109,24 @@ class ProcessPaymentUseCaseTest {
     }
 
     @Test
+    fun concurrentPaymentsOfSameSaleChargeOnlyOnce() = runTest {
+        // Toque duplo / duas telas: as duas tentativas leem OPEN antes de qualquer uma gravar.
+        val sale = createSale(cart())
+        sales.yieldOnGet = true
+        val first = mutableListOf<Event>()
+        val second = mutableListOf<Event>()
+
+        launch { useCase(request(sale.id, key = "key-1")).toList(first) }
+        launch { useCase(request(sale.id, key = "key-2")).toList(second) }
+        advanceUntilIdle()
+
+        assertEquals(1, gateway.payCalls)
+        assertIs<Event.Rejected>(second.single())
+        assertEquals(SaleStatus.PAID, sales.get(sale.id)!!.status)
+        assertEquals("key-1", sales.get(sale.id)!!.lastIdempotencyKey)
+    }
+
+    @Test
     fun collectorCanceledMidPaymentMarksUnknown() = runTest {
         gateway.script = { listOf(PaymentStep.Connecting, PaymentStep.Processing) }
         gateway.hangAfterScript = true

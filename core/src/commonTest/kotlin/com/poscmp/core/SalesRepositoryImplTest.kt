@@ -52,6 +52,19 @@ class SalesRepositoryImplTest {
     }
 
     @Test
+    fun transitionOnlyWritesWhenStatusMatches() = runTest {
+        repo.save(sale("s1"))
+        val locked = repo.transition("s1", SaleStatus.OPEN) { it.copy(status = SaleStatus.PAYMENT_PENDING) }
+        assertEquals(SaleStatus.PAYMENT_PENDING, locked?.status)
+
+        // Segunda tentativa vê a venda já travada: não grava nada.
+        val again = repo.transition("s1", SaleStatus.OPEN) { it.copy(status = SaleStatus.CANCELED) }
+        assertEquals(null, again)
+        assertEquals(SaleStatus.PAYMENT_PENDING, repo.get("s1")!!.status)
+        assertEquals(null, repo.transition("missing", SaleStatus.OPEN) { it })
+    }
+
+    @Test
     fun interruptedPaymentsBecomeUnknown() = runTest {
         repo.save(sale("s1", SaleStatus.PAYMENT_PENDING, key = "k1"))
         repo.save(sale("s2"))

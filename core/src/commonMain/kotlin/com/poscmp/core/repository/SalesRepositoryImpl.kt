@@ -18,6 +18,12 @@ class SalesRepositoryImpl(private val dao: SaleDao) : SalesRepository {
 
     override fun observeHistory(): Flow<List<Sale>> = dao.observeAll().map { rows -> rows.map { it.toDomain() } }
 
+    override suspend fun transition(id: String, expected: SaleStatus, transform: (Sale) -> Sale): Sale? {
+        val current = get(id)?.takeIf { it.status == expected } ?: return null
+        val updated = transform(current)
+        return updated.takeIf { dao.updateIfStatus(expected.name, it.toEntity()) }
+    }
+
     /**
      * Ao abrir o app: uma venda que ficou PAYMENT_PENDING significa que o app morreu no meio da
      * cobrança. Não dá para saber se cobrou, então vira PAYMENT_UNKNOWN.

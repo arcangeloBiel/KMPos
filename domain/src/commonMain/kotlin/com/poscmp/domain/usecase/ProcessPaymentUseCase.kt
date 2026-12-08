@@ -55,8 +55,14 @@ class ProcessPaymentUseCase(
             return@flow
         }
 
-        val pending = sale.copy(status = SaleStatus.PAYMENT_PENDING, lastIdempotencyKey = request.idempotencyKey)
-        salesRepository.save(pending)
+        // Atômico: entre o get() acima e aqui, outra cobrança pode ter travado a venda.
+        val pending = salesRepository.transition(request.saleId, expected = SaleStatus.OPEN) {
+            it.copy(status = SaleStatus.PAYMENT_PENDING, lastIdempotencyKey = request.idempotencyKey)
+        }
+        if (pending == null) {
+            emit(Event.Rejected("Venda já está sendo cobrada"))
+            return@flow
+        }
 
         var finished = false
         try {

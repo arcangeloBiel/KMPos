@@ -22,8 +22,9 @@ A tese do MVP: **se a lógica de pagamento for 100% testável com um terminal si
 | Conceito | O que é | Onde aparece no código |
 |---|---|---|
 | **Valores em centavos (`Long`)** | Nunca `Double`/`Float` para dinheiro | `domain/model/Money.kt` |
-| **Máquina de estados do pagamento** | Conectando → insira/aproxime → senha → processando → aprovado/recusado/erro | `domain/model/PaymentStep.kt` |
+| **Máquina de estados do pagamento** | Conectando → insira/aproxime → senha → processando → aprovado/recusado/erro | `PaymentStep` em `domain/model/Payment.kt` |
 | **Idempotência** | Um retry (timeout, app morto, toque duplo) não pode gerar uma segunda cobrança | `PaymentRequest.idempotencyKey`, `ProcessPaymentUseCase`, `SalesRepository` |
+| **Transição atômica (compare-and-set)** | Duas tentativas simultâneas (toque duplo, duas telas) leem `OPEN`; só uma pode travar a venda em `PAYMENT_PENDING` | `SalesRepository.transition`, `SaleDao.updateIfStatus` |
 | **NSU / código de autorização** | Identificadores da transação, devolvidos pela adquirente; são a base de cancelamento e conciliação | `PaymentTransaction` |
 | **Cancelamento × estorno** | Cancelar uma venda ainda não paga é local; desfazer uma venda paga exige chamar o terminal (estorno/cancelamento da transação) | `CancelSaleUseCase` |
 | **Timeout ≠ recusa** | Em timeout o resultado é **desconhecido**: a cobrança pode ter acontecido. Não pode simplesmente deixar tentar de novo | `PaymentStep.Failed(PaymentError.TIMEOUT)`, status `PAYMENT_UNKNOWN` |
@@ -213,11 +214,15 @@ Cada fase termina com algo rodando e testado. A marcação ✅ indica o que já 
 - [x] `shared`: rotas, `CheckoutViewModel` e `HistoryViewModel` (MVI), telas de Caixa, Pagamento, Histórico e Configurações, e o overlay do simulador.
 - [x] `di`: `CoreModule`, `DomainModule`, `HardwareModule`, `PresentationModule`, `AppModules` (`startPosKoin`).
 - [x] `desktopApp`: janela do caixa com atalhos de teclado (F2 = pagar, F12 = simulador).
-- [ ] Verificar no Android Studio: rodar `:desktopApp:run` e `:androidApp:installDebug` (a UI ainda não foi compilada; ver seção 10).
+- [x] `shared`, `desktopApp` e `androidApp` compilam (ver seção 10).
+- [x] Troca `OPEN → PAYMENT_PENDING` atômica (`SalesRepository.transition`), com teste de corrida.
+- [x] `CheckoutViewModel` trata exceções do gateway/banco sem derrubar o app.
+- [ ] Rodar de verdade: `:desktopApp:run` e `:androidApp:installDebug` (emulador), passando pelos cenários da seção 5.
 
 ### Fase 3: Dados offline-first
 - [ ] Trocar os repositórios em memória por **SQLDelight** (driver Android/Native/JDBC).
 - [ ] Índice único em `payments.idempotency_key`.
+- [ ] `updateIfStatus` como `UPDATE … WHERE id = ? AND status = ?` (rowsAffected == 1).
 - [ ] Na inicialização, transformar `PAYMENT_PENDING` órfão em `PAYMENT_UNKNOWN`.
 - [ ] Fila de sincronização (`sync_status`) e `SyncSalesWorker`.
 
@@ -267,8 +272,10 @@ Cada fase termina com algo rodando e testado. A marcação ✅ indica o que já 
 
 | Parte | Como foi verificado | Resultado |
 |---|---|---|
-| `domain`, `posHardware`, `core` (target Desktop) | Compilação + `desktopTest` num projeto JVM espelho | 31 testes passando |
-| `designSystem`, `shared`, `di`, `desktopApp`, `androidApp` | Revisão manual | **Não compilado**: o ambiente onde foi escrito não alcança o Google Maven (AGP e `androidx.*`) |
+| `domain`, `posHardware`, `core`, `di` (target Desktop) | `desktopTest` no Windows (dezembro de 2026) | 34 testes passando |
+| `designSystem`, `shared`, `desktopApp` | `:shared:compileKotlinDesktop`, `:desktopApp:compileKotlinJvm` | Compila |
+| `androidApp` | `:androidApp:compileDebugKotlin` | Compila |
+| Execução da UI (Desktop/Android) | n/a | Ainda não rodada |
 | iOS | n/a | Não compilado (precisa de macOS/Xcode) |
 
 Primeiros comandos a rodar na sua máquina:

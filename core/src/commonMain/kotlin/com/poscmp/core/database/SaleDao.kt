@@ -11,6 +11,12 @@ interface SaleDao {
     suspend fun byIdempotencyKey(key: String): SaleEntity?
     suspend fun byStatus(status: String): List<SaleEntity>
     fun observeAll(): Flow<List<SaleEntity>>
+
+    /**
+     * Grava [entity] só se a linha ainda estiver em [expectedStatus]; devolve se gravou.
+     * SQL: `UPDATE sales SET ... WHERE id = :id AND status = :expectedStatus` (rowsAffected == 1).
+     */
+    suspend fun updateIfStatus(expectedStatus: String, entity: SaleEntity): Boolean
 }
 
 class IdempotencyConflictException(key: String) :
@@ -23,13 +29,24 @@ class InMemorySaleDao : SaleDao {
     private val rows = MutableStateFlow<Map<String, SaleEntity>>(emptyMap())
 
     override suspend fun upsert(entity: SaleEntity) {
+        rows.update { current -> current.withRow(entity) }
+    }
+
+    override suspend fun updateIfStatus(expectedStatus: String, entity: SaleEntity): Boolean {
+        var written = false
         rows.update { current ->
-            val key = entity.idempotencyKey
-            if (key != null && current.values.any { it.idempotencyKey == key && it.id != entity.id }) {
-                throw IdempotencyConflictException(key)
-            }
-            current + (entity.id to entity)
+            written = current[entity.id]?.status == expectedStatus
+            if (written) current.withRow(entity) else current
         }
+        return written
+    }
+
+    private fun Map<String, SaleEntity>.withRow(entity: SaleEntity): Map<String, SaleEntity> {
+        val key = entity.idempotencyKey
+        if (key != null && values.any { it.idempotencyKey == key && it.id != entity.id }) {
+            throw IdempotencyConflictException(key)
+        }
+        return this + (entity.id to entity)
     }
 
     override suspend fun byId(id: String) = rows.value[id]

@@ -12,8 +12,11 @@ import com.poscmp.domain.model.PaymentTransaction
 import com.poscmp.domain.model.Product
 import com.poscmp.domain.model.Receipt
 import com.poscmp.domain.model.Sale
+import com.poscmp.domain.model.SaleStatus
 import com.poscmp.domain.repository.SalesRepository
 import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.yield
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flow
@@ -68,8 +71,29 @@ class RecordingPrinter(var result: PrintResult = PrintResult.PRINTED) : ReceiptP
 
 class InMemorySales : SalesRepository {
     private val sales = MutableStateFlow<Map<String, Sale>>(emptyMap())
+
+    /** Suspende em get(): deixa duas coroutines lerem o mesmo status antes de gravar (corrida). */
+    var yieldOnGet = false
+
     override suspend fun save(sale: Sale) { sales.value = sales.value + (sale.id to sale) }
-    override suspend fun get(id: String) = sales.value[id]
+    override suspend fun get(id: String): Sale? {
+        if (yieldOnGet) yield()
+        return sales.value[id]
+    }
+
+    override suspend fun transition(id: String, expected: SaleStatus, transform: (Sale) -> Sale): Sale? {
+        var result: Sale? = null
+        sales.update { current ->
+            val sale = current[id]
+            if (sale == null || sale.status != expected) {
+                result = null
+                current
+            } else {
+                transform(sale).also { result = it }.let { current + (id to it) }
+            }
+        }
+        return result
+    }
     override suspend fun findByIdempotencyKey(key: String) = sales.value.values.firstOrNull { it.lastIdempotencyKey == key }
     override fun observeHistory() = sales.map { it.values.sortedByDescending(Sale::createdAtMillis) }
 }
